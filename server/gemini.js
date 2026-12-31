@@ -1,6 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
 import { GEMINI_MODEL } from "../src/config/gemini.js";
-import { getGeminiApiKey } from "./config.js";
 
 const MAX_RETRIES = 2;
 const UPSTREAM_TIMEOUT_MS = 30_000;
@@ -15,54 +14,14 @@ export class GeminiServerError extends Error {
 }
 
 function createClient() {
-  try {
-    return new GoogleGenAI({ apiKey: getGeminiApiKey() });
-  } catch {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
+  if (!apiKey) {
     throw new GeminiServerError("The server is missing its Gemini API key.", {
       status: 500,
       code: "SERVER_CONFIGURATION",
     });
   }
-}
-
-export function getIndiaDateTime(now = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  })
-    .formatToParts(now)
-    .reduce((result, part) => {
-      if (part.type !== "literal") result[part.type] = part.value;
-      return result;
-    }, {});
-
-  return {
-    date: `${parts.year}-${parts.month}-${parts.day}`,
-    year: parts.year,
-    day: parts.weekday,
-    time: `${parts.hour}:${parts.minute}:${parts.second} IST`,
-  };
-}
-
-export function buildSystemInstruction(now = new Date()) {
-  const current = getIndiaDateTime(now);
-  return [
-    "You are Gemini, a helpful and accurate AI assistant.",
-    "For questions about the current date or time, use only the server-provided Asia/Kolkata values below.",
-    "Do not guess or infer today's date, year, weekday, or time from training data.",
-    "If asked for current date or time, answer directly using these values.",
-    "Current date (Asia/Kolkata): " + current.date,
-    "Current year: " + current.year,
-    "Day of week: " + current.day,
-    "Current time (Asia/Kolkata): " + current.time,
-  ].join("\n");
+  return new GoogleGenAI({ apiKey });
 }
 
 function getStatus(error) {
@@ -128,12 +87,7 @@ export function toPublicError(error) {
   const parsedStatus = Number.parseInt(String(error?.status), 10);
   const status =
     parsedStatus >= 400 && parsedStatus <= 599 ? parsedStatus : getStatus(error);
-  const providedCode =
-    typeof error?.code === "string" &&
-    /^[A-Z0-9_]{1,64}$/.test(error.code)
-      ? error.code
-      : null;
-  const code = providedCode ?? `HTTP_${status}`;
+  const code = error?.code ?? `HTTP_${status}`;
   const messages = {
     400: "Gemini rejected the request. Check the message or image and try again.",
     401: "The Gemini API key is invalid or expired. Check the server configuration.",
@@ -159,7 +113,6 @@ export async function streamGeminiContent({
   signal,
   client = createClient(),
   timeoutMs = UPSTREAM_TIMEOUT_MS,
-  now = () => new Date(),
   wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
 }) {
   const parts = [];
@@ -179,7 +132,6 @@ export async function streamGeminiContent({
         model: GEMINI_MODEL,
         contents,
         config: {
-          systemInstruction: buildSystemInstruction(now()),
           abortSignal: requestSignal,
           httpOptions: {
             timeout: timeoutMs,

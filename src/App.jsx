@@ -1,25 +1,38 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 import {
-  loadStoredChats,
-  loadStoredCurrentChat,
-  loadStoredTheme,
-  saveStoredValue,
+  readChatTheme,
+  readCurrentChat,
+  readCurrentChatId,
+  readSavedChats,
+  writeChatStorage,
 } from "./chatStorage";
 import Chat from "./components/ChattingArea/Chat";
 import Sidebar from "./components/MenuArea/Sidebar";
 
 const App = () => {
-  const [chats, setChats] = useState(loadStoredChats);
-  const [currentChat, setCurrentChat] = useState(loadStoredCurrentChat);
+  const [chats, setChats] = useState(readSavedChats);
+  const [currentChat, setCurrentChat] = useState(readCurrentChat);
+  const [activeChatId, setActiveChatId] = useState(() => {
+    const savedChatId = readCurrentChatId();
+    if (chats.some((chat) => chat.id === savedChatId)) return savedChatId;
+    return (
+      chats.find(
+        (chat) =>
+          JSON.stringify(chat.messages) === JSON.stringify(currentChat),
+      )?.id ?? null
+    );
+  });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [theme, setTheme] = useState(loadStoredTheme);
+  const [theme, setTheme] = useState(readChatTheme);
 
   const handleNewChat = () => {
     if (currentChat.length > 0) {
+      let id = globalThis.crypto?.randomUUID?.() ?? Date.now();
+      while (chats.some((chat) => chat.id === id)) id = `${id}-1`;
       setChats((previous) => [
         {
-          id: Date.now(),
+          id,
           title: currentChat.find((message) => message.role === "user")?.Text ||
             "New conversation",
           messages: currentChat,
@@ -29,17 +42,21 @@ const App = () => {
     }
 
     setCurrentChat([]);
+    setActiveChatId(null);
     setMobileSidebarOpen(false);
   };
 
   const handleDeleteChat = (id) => {
-    const deletedChat = chats.find((chat) => chat.id === id);
-    setChats((previous) => previous.filter((chat) => chat.id !== id));
-    if (
-      deletedChat &&
-      JSON.stringify(deletedChat.messages) === JSON.stringify(currentChat)
-    ) {
-      setCurrentChat([]);
+    const chatIndex = chats.findIndex((chat) => chat.id === id);
+    if (chatIndex === -1) return;
+
+    const remainingChats = chats.filter((_, index) => index !== chatIndex);
+    setChats(remainingChats);
+    if (activeChatId === id) {
+      const nextChat = remainingChats[0];
+      setActiveChatId(nextChat?.id ?? null);
+      setCurrentChat(nextChat?.messages ?? []);
+      setMobileSidebarOpen(false);
     }
   };
 
@@ -48,22 +65,27 @@ const App = () => {
   };
 
   useEffect(() => {
-    saveStoredValue("chats", chats);
+    writeChatStorage("chats", chats);
   }, [chats]);
 
   useEffect(() => {
-    saveStoredValue("currentChat", currentChat);
+    writeChatStorage("currentChat", currentChat);
   }, [currentChat]);
 
   useEffect(() => {
-    saveStoredValue("chatTheme", theme);
+    writeChatStorage("currentChatId", activeChatId);
+  }, [activeChatId]);
+
+  useEffect(() => {
+    writeChatStorage("chatTheme", theme);
   }, [theme]);
 
   return (
     <div className={`app-shell theme-${theme}`}>
       <Sidebar
         chats={chats}
-        currentChat={currentChat}
+        activeChatId={activeChatId}
+        setActiveChatId={setActiveChatId}
         handleNewChat={handleNewChat}
         setCurrentChat={setCurrentChat}
         handleDeleteChat={handleDeleteChat}

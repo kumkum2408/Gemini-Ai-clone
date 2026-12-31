@@ -4,38 +4,177 @@ import { createServer as createHttpServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer as createViteServer } from "vite";
-import { createApiHandler } from "./server/api.js";
-import { validateServerConfiguration } from "./server/config.js";
-import { applySecurityHeaders } from "./server/security.js";
+import { createContentSecurityPolicy, DEV_CSP_NONCE } from "./server/csp.js";
+import {
+  GeminiServerError,
+  streamGeminiContent,
+  toPublicError,
+} from "./server/gemini.js";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 const DIST = resolve(ROOT, "dist");
+const BODY_LIMIT = 15 * 1024 * 1024;
 const isProduction = process.argv.includes("--production");
-let serverConfiguration;
-try {
-  serverConfiguration = validateServerConfiguration(process.env);
-} catch (error) {
-  console.error(`Startup blocked: ${error.message}`);
-  process.exit(1);
+if (!isProduction) {
+  process.env.CHATBOT_DEV_CSP_NONCE = DEV_CSP_NONCE;
 }
-
-const apiHandler = createApiHandler({
-  trustedOrigins: serverConfiguration.corsAllowedOrigins,
-  production: isProduction,
-});
 
 const contentTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".ico": "image/x-icon",
-  ".jpeg": "image/jpeg",
-  ".jpg": "image/jpeg",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
 };
+
+async function readJsonBody(request) {
+  const chunks = [];
+  let size = 0;
+
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > BODY_LIMIT) {
+      throw new GeminiServerError(
+        "The request is too large. Please use a smaller image.",
+        {
+          status: 413,
+          code: "REQUEST_TOO_LARGE",
+        },
+      );
+    }
+    chunks.push(chunk);
+  }
+
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new GeminiServerError("The request body must be valid JSON.", {
+      status: 400,
+      code: "INVALID_REQUEST",
+    });
+  }
+}
+
+function writeJson(response, status, body) {
+  response.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  });
+  response.end(JSON.stringify(body));
+}
+
+async function writeFrame(response, frame) {
+  const canContinue = response.write(`${JSON.stringify(frame)}\n`);
+  if (!canContinue) {
+    await new Promise((resolveDrain, rejectDrain) => {
+      response.once("drain", resolveDrain);
+      response.once("close", () =>
+        rejectDrain(new Error("Client disconnected.")),
+      );
+    });
+  }
+}
+
+async function handleGenerate(request, response) {
+  if (request.method !== "POST") {
+    response.setHeader("Allow", "POST");
+    writeJson(response, 405, {
+      error: {
+        code: "METHOD_NOT_ALLOWED",
+        message: "Use POST for Gemini requests.",
+      },
+    });
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(request);
+  } catch (error) {
+    writeJson(response, error.status || 400, {
+      error: { code: error.code || "INVALID_REQUEST", message: error.message },
+    });
+    return;
+  }
+
+  const prompt = typeof body?.prompt === "string" ? body.prompt.trim() : "";
+  const image = body?.image;
+  if (!prompt && !image) {
+    writeJson(response, 400, {
+      error: {
+        code: "EMPTY_REQUEST",
+        message: "Enter a message or attach an image.",
+      },
+    });
+    return;
+  }
+  if (
+    image &&
+    (typeof image.data !== "string" ||
+      !/^image\/[a-z0-9.+-]+$/i.test(image.mimeType || "") ||
+      !/^[A-Za-z0-9+/]*={0,2}$/.test(image.data))
+  ) {
+    writeJson(response, 400, {
+      error: { code: "INVALID_IMAGE", message: "The selected image is not valid." },
+    });
+    return;
+  }
+
+  const requestController = new AbortController();
+  request.once("aborted", () => requestController.abort());
+  response.once("close", () => {
+    if (!response.writableEnded) requestController.abort();
+  });
+
+  let headersSent = false;
+  const startStream = () => {
+    if (headersSent) return;
+    response.writeHead(200, {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+      "X-Content-Type-Options": "nosniff",
+    });
+    headersSent = true;
+  };
+
+  try {
+    await streamGeminiContent({
+      prompt,
+      image: image ? { mimeType: image.mimeType, data: image.data } : null,
+      signal: requestController.signal,
+      onText: async (text) => {
+        startStream();
+        await writeFrame(response, { type: "text", text });
+      },
+    });
+
+    startStream();
+    await writeFrame(response, { type: "done" });
+    response.end();
+  } catch (error) {
+    if (response.destroyed) return;
+
+    const publicError = toPublicError(error);
+    console.error(
+      `Gemini request failed (${publicError.code}): ${publicError.message}`,
+    );
+
+    if (!headersSent) {
+      writeJson(response, publicError.status, {
+        error: publicError,
+      });
+      return;
+    }
+
+    await writeFrame(response, { type: "error", ...publicError });
+    response.end();
+  }
+}
 
 async function serveStatic(request, response) {
   let requestedPath;
@@ -83,28 +222,31 @@ const vite = isProduction
     });
 
 const server = createHttpServer(async (request, response) => {
-  applySecurityHeaders(response, { production: isProduction });
+  response.setHeader(
+    "Content-Security-Policy",
+    createContentSecurityPolicy({
+      development: !isProduction,
+      nonce: DEV_CSP_NONCE,
+    }),
+  );
+
   try {
     const pathname = new URL(request.url, "http://localhost").pathname;
     if (pathname === "/api/generate") {
-      await apiHandler(request, response);
+      await handleGenerate(request, response);
       return;
     }
     if (pathname.startsWith("/api/")) {
-      response.writeHead(404, {
-        "Content-Type": "application/json; charset=utf-8",
-        "Cache-Control": "no-store",
-      });
-      response.end(JSON.stringify({
+      writeJson(response, 404, {
         error: { code: "NOT_FOUND", message: "API route not found." },
-      }));
+      });
       return;
     }
 
     if (vite) {
       vite.middlewares(request, response, (error) => {
         if (error) {
-          console.error("Vite middleware failed", { name: error.name });
+          console.error(error.message);
           if (!response.headersSent) response.writeHead(500).end("Development server error.");
         }
       });
@@ -117,19 +259,13 @@ const server = createHttpServer(async (request, response) => {
     }
     await serveStatic(request, response);
   } catch (error) {
-    console.error("Server request failed", { name: error?.name || "Error" });
+    console.error(`Server request failed: ${error.message}`);
     if (!response.headersSent) response.writeHead(500).end("Internal server error.");
   }
 });
 
 const port = Number(process.env.PORT) || (isProduction ? 3000 : 5173);
 const host = process.env.HOST || (isProduction ? "0.0.0.0" : "127.0.0.1");
-
-server.requestTimeout = 15_000;
-server.headersTimeout = 20_000;
-server.keepAliveTimeout = 5_000;
-server.timeout = 120_000;
-server.maxRequestsPerSocket = 100;
 
 server.listen(port, host, () => {
   console.log(`Gemini chatbot listening on http://${host}:${port}`);

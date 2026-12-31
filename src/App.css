@@ -210,6 +210,10 @@
     transform 150ms ease;
 }
 
+.recent-item.has-open-menu {
+  z-index: 4;
+}
+
 .recent-select {
   display: flex;
   min-width: 0;

@@ -1,81 +1,50 @@
-const INTERRUPTED_MESSAGE =
+const INTERRUPTION =
   "This response was interrupted. Send another message to continue.";
-const MAX_SAVED_CHATS = 500;
-const MAX_MESSAGES_PER_CHAT = 1_000;
 
-function warnAboutStoredData() {
-  console.warn("Malformed saved chat data was ignored.");
-}
-
-function parseJson(serialized) {
-  if (typeof serialized !== "string") return null;
+function readJson(key, fallback) {
   try {
-    return JSON.parse(serialized);
+    const stored = localStorage.getItem(key);
+    return stored === null ? fallback : JSON.parse(stored);
   } catch {
-    warnAboutStoredData();
-    return null;
+    console.warn(`Could not read saved ${key} data; using defaults.`);
+    return fallback;
   }
 }
 
 function normalizeMessages(messages) {
   if (!Array.isArray(messages)) return null;
 
-  const normalized = messages
-    .slice(0, MAX_MESSAGES_PER_CHAT)
-    .map((message, index) => {
-      if (
-        !message ||
-        typeof message !== "object" ||
-        !["user", "ai"].includes(message.role) ||
-        typeof message.Text !== "string"
-      ) {
-        return null;
-      }
-
-      return {
-        id:
-          typeof message.id === "string" || typeof message.id === "number"
-            ? message.id
-            : `restored-${index}`,
-        role: message.role,
-        Text: message.Text,
-        ...(typeof message.image === "string" ? { image: message.image } : {}),
-        ...(message.loading === true ? { loading: true } : {}),
-        ...(message.error === true ? { error: true } : {}),
-        ...(typeof message.retryPrompt === "string"
-          ? { retryPrompt: message.retryPrompt }
-          : {}),
+  return messages
+    .filter(
+      (message) =>
+        message &&
+        typeof message === "object" &&
+        (message.role === "user" || message.role === "ai") &&
+        typeof message.Text === "string",
+    )
+    .map((message) => {
+      const restored = {
+        ...message,
+        loading: false,
       };
-    })
-    .filter(Boolean);
-
-  if (normalized.length !== messages.length) warnAboutStoredData();
-  return normalized;
+      if (message.loading) {
+        restored.Text = message.Text
+          ? `${message.Text}\n\n${INTERRUPTION}`
+          : INTERRUPTION;
+        restored.error = true;
+      }
+      return restored;
+    });
 }
 
-function restoreMessages(messages) {
-  return messages.map((message) => {
-    if (!message.loading) return message;
-    return {
-      ...message,
-      Text: message.Text
-        ? `${message.Text}\n\n${INTERRUPTED_MESSAGE}`
-        : INTERRUPTED_MESSAGE,
-      loading: false,
-      error: true,
-    };
-  });
-}
-
-export function parseStoredChats(serialized) {
-  if (serialized === null || serialized === undefined) return [];
-  const stored = parseJson(serialized);
-  if (!Array.isArray(stored)) {
-    if (stored !== null) warnAboutStoredData();
+export function readSavedChats() {
+  const chats = readJson("chats", []);
+  if (!Array.isArray(chats)) {
+    console.warn("Could not read saved chats; using an empty chat list.");
     return [];
   }
 
-  const chats = stored.slice(0, MAX_SAVED_CHATS).flatMap((chat) => {
+  return chats.flatMap((chat) => {
     if (
       !chat ||
       typeof chat !== "object" ||
@@ -84,71 +53,59 @@ export function parseStoredChats(serialized) {
     ) {
       return [];
     }
+
     const messages = normalizeMessages(chat.messages);
     if (!messages?.length) return [];
     return [
       {
-        id: chat.id,
+        ...chat,
         title:
           typeof chat.title === "string"
             ? chat.title
             : messages.find((message) => message.role === "user")?.Text ||
               "New conversation",
-        messages: restoreMessages(messages),
+        messages,
       },
     ];
   });
-
-  if (chats.length !== stored.length) warnAboutStoredData();
-  return chats;
 }
 
-export function parseStoredCurrentChat(serialized) {
-  if (serialized === null || serialized === undefined) return [];
-  const stored = parseJson(serialized);
-  const messages = normalizeMessages(stored);
+export function readCurrentChat() {
+  const messages = normalizeMessages(readJson("currentChat", []));
   if (!messages) {
-    if (stored !== null) warnAboutStoredData();
+    console.warn("Could not read the current chat; using an empty conversation.");
     return [];
   }
-  return restoreMessages(messages);
+  return messages;
 }
 
-export function loadStoredChats(storage) {
-  try {
-    return parseStoredChats((storage ?? globalThis.localStorage).getItem("chats"));
-  } catch {
-    console.warn("Saved chat history could not be read from local storage.");
-    return [];
+export function readCurrentChatId() {
+  const id = readJson("currentChatId", null);
+  if (
+    typeof id === "string" ||
+    (typeof id === "number" && Number.isFinite(id))
+  ) {
+    return id;
   }
+  return null;
 }
 
-export function loadStoredCurrentChat(storage) {
+export function readChatTheme() {
   try {
-    return parseStoredCurrentChat(
-      (storage ?? globalThis.localStorage).getItem("currentChat"),
-    );
+    return localStorage.getItem("chatTheme") === "dark" ? "dark" : "light";
   } catch {
-    console.warn("The current chat could not be read from local storage.");
-    return [];
-  }
-}
-
-export function loadStoredTheme(storage) {
-  try {
-    return (storage ?? globalThis.localStorage).getItem("chatTheme") === "dark"
-      ? "dark"
-      : "light";
-  } catch {
-    console.warn("The chat theme could not be read from local storage.");
+    console.warn("Could not read the saved theme; using the light theme.");
     return "light";
   }
 }
 
-export function saveStoredValue(key, value, storage) {
+export function writeChatStorage(key, value) {
   try {
-    (storage ?? globalThis.localStorage).setItem(key, JSON.stringify(value));
+    localStorage.setItem(
+      key,
+      key === "chatTheme" ? value : JSON.stringify(value),
+    );
   } catch {
-    console.warn("Chat data could not be saved to local storage.");
+    console.warn(`Could not save ${key} data to local storage.`);
   }
 }

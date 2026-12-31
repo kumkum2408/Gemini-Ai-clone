@@ -6,7 +6,8 @@ import Top from "./Top";
 const Sidebar = ({
   handleNewChat,
   chats,
-  currentChat,
+  activeChatId,
+  setActiveChatId,
   setCurrentChat,
   handleDeleteChat,
   mobileOpen,
@@ -40,7 +41,8 @@ const Sidebar = ({
         />
         <Recent
           chats={chats}
-          currentChat={currentChat}
+          activeChatId={activeChatId}
+          setActiveChatId={setActiveChatId}
           extended={extended || mobileOpen}
           setMobileOpen={setMobileOpen}
           setCurrentChat={setCurrentChat}

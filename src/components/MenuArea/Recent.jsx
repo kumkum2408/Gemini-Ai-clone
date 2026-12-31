@@ -3,14 +3,14 @@ import { MessageSquare, MoreHorizontal } from "lucide-react";
 
 const Recent = ({
   chats,
-  currentChat,
+  activeChatId,
   extended,
   setMobileOpen,
   setCurrentChat,
+  setActiveChatId,
   handleDeleteChat,
 }) => {
   const [openMenu, setOpenMenu] = useState(null);
-  const currentMessages = JSON.stringify(currentChat);
 
   return (
     <section className="recent-list" aria-label="Recent conversations">
@@ -21,17 +21,20 @@ const Recent = ({
         )
       ) : (
         chats.map((chat) => {
-          const active = JSON.stringify(chat.messages) === currentMessages;
+          const active = chat.id === activeChatId;
           return (
             <div
               key={chat.id}
-              className={`recent-item ${active ? "is-active" : ""}`}
+              className={`recent-item ${active ? "is-active" : ""} ${
+                openMenu === chat.id ? "has-open-menu" : ""
+              }`}
             >
               <button
                 aria-current={active ? "page" : undefined}
                 className="recent-select"
                 onClick={() => {
                   setCurrentChat(chat.messages);
+                  setActiveChatId(chat.id);
                   setMobileOpen(false);
                   setOpenMenu(null);
                 }}

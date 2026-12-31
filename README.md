@@ -7,12 +7,10 @@ and is not sent to browser code.
 ## Setup
 
 1. Copy `.env.example` to `.env` and set `GEMINI_API_KEY` to a Gemini API key.
-   The key is read only by the Node server; do not use a `VITE_` key name.
-2. Set `CORS_ALLOWED_ORIGINS` to exact trusted frontend origins when needed,
-   including the public HTTPS origin if TLS terminates at a reverse proxy.
-   Direct same-origin requests work without adding an origin.
-3. Run `npm install`.
-4. Run `npm run dev`.
+   The server also accepts the old `VITE_GEMINI_API_KEY` name during migration,
+   but new deployments should use `GEMINI_API_KEY`.
+2. Run `npm install`.
+3. Run `npm run dev`.
 
 To build and serve the production app, run `npm run build` followed by
 `npm start`. The server uses `PORT` and `HOST` if provided. Deploy the Node
@@ -32,18 +30,13 @@ and [pricing](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite
 The API server retries temporary 503 errors and transient 429 rate limits up
 to two times with exponential backoff. Permanent key, permission, request, or
 quota errors are returned without retrying. Responses are streamed as NDJSON.
-Each Gemini request includes the current date, year, weekday, and time generated
-on the server for `Asia/Kolkata`.
 
-## Server protections
+## Content Security Policy
 
-The Node server validates its configuration before listening, limits request
-bodies and prompt/image sizes, validates image formats, applies per-client
-rate and concurrency limits, restricts cross-origin requests, and sends
-security headers. Rate limits are in-memory and apply per Node process; deploy
-behind a trusted proxy or gateway if limits must be shared across instances.
-Configure the server with `GEMINI_API_KEY` and, when needed,
-`CORS_ALLOWED_ORIGINS`.
+The development server supplies Vite React Refresh with a generated CSP nonce;
+it does not allow inline scripts. Production scripts are restricted to
+same-origin files and do not use a development nonce. Inline style attributes
+are permitted separately for the responsive composer behavior.
 
 ## Checks
 

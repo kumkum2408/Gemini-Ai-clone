@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { getData, GeminiRequestError } from "../src/config/gemini.js";
 import {
-  buildSystemInstruction,
-  getIndiaDateTime,
   GeminiServerError,
   streamGeminiContent,
   toPublicError,
@@ -197,7 +195,6 @@ test("sends text and image input through the streaming browser API", async () =>
   });
 
   assert.equal(requestBody.prompt, "Describe this");
-  assert.deepEqual(Object.keys(requestBody).sort(), ["image", "prompt"]);
   assert.equal(requestBody.image.mimeType, "image/png");
   assert.equal(Buffer.from(requestBody.image.data, "base64").toString(), "image bytes");
   assert.equal(result, "An image");
@@ -268,65 +265,5 @@ test("maps client, authentication, authorization, and service errors to public m
       status: "UNAUTHENTICATED",
     })).status,
     401,
-  );
-});
-
-test("formats the server clock in Asia/Kolkata across a UTC year boundary", () => {
-  const current = getIndiaDateTime(new Date("2026-12-31T18:30:12.000Z"));
-  assert.deepEqual(current, {
-    date: "2027-01-01",
-    year: "2027",
-    day: "Friday",
-    time: "00:00:12 IST",
-  });
-  const instructions = buildSystemInstruction(
-    new Date("2026-12-31T18:30:12.000Z"),
-  );
-  assert.match(instructions, /Current date \(Asia\/Kolkata\): 2027-01-01/);
-  assert.match(instructions, /Current year: 2027/);
-  assert.match(instructions, /Day of week: Friday/);
-  assert.match(instructions, /Current time \(Asia\/Kolkata\): 00:00:12 IST/);
-  assert.match(instructions, /Do not guess or infer today's date/);
-});
-
-test("sends fresh server date and time instructions with every Gemini attempt", async () => {
-  const dates = [
-    new Date("2026-12-31T18:30:12.000Z"),
-    new Date("2026-12-31T18:30:13.000Z"),
-  ];
-  const requests = [];
-  const unavailable = Object.assign(new Error("503 UNAVAILABLE"), { status: 503 });
-  const client = createClient(
-    [unavailable, makeStream("ok")],
-    (request) => requests.push(request),
-  );
-
-  await streamGeminiContent({
-    prompt: "What time is it in India?",
-    onText: () => {},
-    client,
-    now: () => dates.shift(),
-    wait: async () => {},
-  });
-
-  assert.equal(requests.length, 2);
-  assert.match(requests[0].config.systemInstruction, /00:00:12 IST/);
-  assert.match(requests[1].config.systemInstruction, /00:00:13 IST/);
-});
-
-test("API key configuration accepts only the server-side variable", async () => {
-  const { getGeminiApiKey, validateServerConfiguration } = await import(
-    "../server/config.js"
-  );
-  assert.equal(getGeminiApiKey({ GEMINI_API_KEY: "server-key" }), "server-key");
-  assert.throws(
-    () => getGeminiApiKey({ VITE_GEMINI_API_KEY: "legacy-key" }),
-    (error) =>
-      error.message.includes("GEMINI_API_KEY") &&
-      !error.message.includes("legacy-key"),
-  );
-  assert.throws(
-    () => validateServerConfiguration({}),
-    /GEMINI_API_KEY is missing or invalid/,
   );
 });
