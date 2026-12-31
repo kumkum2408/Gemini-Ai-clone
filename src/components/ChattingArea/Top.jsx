@@ -1,22 +1,33 @@
-import React from 'react'
+import { Menu, Moon, Sun } from "lucide-react";
 
-const Top = () => {
-  return (
-    <div>
-         {/* Top */}
-      <div className="flex items-center justify-between px-5 md:px-8 py-5">
-        <p className="ml-12 md:ml-0 text-lg sm:text-xl md:text-2xl font-semibold bg-linear-to-r from-[#4285F4] via-[#8E6AFD] to-[#D96570] bg-clip-text text-transparent">
-          Gemini
-        </p>
-
-        <img
-          className="w-9 h-9  rounded-full object-cover "
-          src="https://i.pinimg.com/736x/8b/9b/9c/8b9b9c7210abb19a74880fcbbb0e88aa.jpg"
-          alt="Profile"
-        />
+const Top = ({ title, onOpenSidebar, theme, onToggleTheme }) => (
+  <header className="chat-header">
+    <div className="chat-header-leading">
+      <button
+        aria-label="Open navigation menu"
+        className="icon-button mobile-menu-button"
+        onClick={onOpenSidebar}
+        type="button"
+      >
+        <Menu size={19} />
+      </button>
+      <div>
+        <div className="chat-title">{title}</div>
+        <div className="chat-subtitle">A little help, whenever you need it</div>
       </div>
     </div>
-  )
-}
+    <div className="chat-header-actions">
+      <button
+        aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+        className="icon-button"
+        onClick={onToggleTheme}
+        title={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+        type="button"
+      >
+        {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+      </button>
+    </div>
+  </header>
+);
 
-export default Top
+export default Top;

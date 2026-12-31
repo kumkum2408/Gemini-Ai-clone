@@ -1,63 +1,87 @@
-import React, { useState } from "react";
-import { MessageCircle,MoreVertical } from "lucide-react";
+import { useState } from "react";
+import { MessageSquare, MoreHorizontal } from "lucide-react";
 
 const Recent = ({
   chats,
+  currentChat,
   extended,
   setMobileOpen,
   setCurrentChat,
-  handleDeleteChat
+  handleDeleteChat,
 }) => {
-
-  const [openMenu, setOpenMenu] = useState(null)
+  const [openMenu, setOpenMenu] = useState(null);
+  const currentMessages = JSON.stringify(currentChat);
 
   return (
-    <div>
-      {extended && (
-        <div className="mt-8 overflow-y-auto">
-          <p className="text-xs text-gray-400 uppercase tracking-wider mb-3">
-            Recent
-          </p>
-
-          {chats.map((chat) => (
+    <section className="recent-list" aria-label="Recent conversations">
+      {extended && <p className="sidebar-section-label">Recent</p>}
+      {chats.length === 0 ? (
+        extended && (
+          <p className="recent-empty">Your saved conversations will show up here.</p>
+        )
+      ) : (
+        chats.map((chat) => {
+          const active = JSON.stringify(chat.messages) === currentMessages;
+          return (
             <div
               key={chat.id}
-              className=" relative flex items-center gap-3 p-3 rounded-xl hover:bg-[#2a2b32] cursor-pointer"
-              onClick={() => {
-                setCurrentChat(chat.messages);
-                setMobileOpen(false);
-              }}
+              className={`recent-item ${active ? "is-active" : ""}`}
             >
-              <MessageCircle size={20} />
-              <p className="truncate text-sm">{chat.title}</p>
-             <MoreVertical 
-             onClick={(e)=>{
-              e.stopPropagation();
-              setOpenMenu(openMenu === chat.id?null:chat.id);
-             }}
-              size={15} 
-             className="cursor-pointer hover:text-gray-500"
-             />
-             
-             {openMenu === chat.id && (
-               <div className="absolute right-0 mt-2 w-36 bg-[#2a2b32] rounded-full  ">
-                  
-                  <button onClick={(e)=>{
-                    e.stopPropagation();
-                    handleDeleteChat(chat.id);
-                    setOpenMenu(null);
-                  }}
-                  className="w-full text-left px-4 py-2 text-red-400 hover:bg-[#3b3c44]"
-                  >Delete</button>
-               </div>
-
-             )}
+              <button
+                aria-current={active ? "page" : undefined}
+                className="recent-select"
+                onClick={() => {
+                  setCurrentChat(chat.messages);
+                  setMobileOpen(false);
+                  setOpenMenu(null);
+                }}
+                title={chat.title || "Saved conversation"}
+                type="button"
+              >
+                <MessageSquare size={16} aria-hidden="true" />
+                {extended && (
+                  <span className="recent-title">
+                    {chat.title || "New conversation"}
+                  </span>
+                )}
+              </button>
+              {extended && (
+                <>
+                  <button
+                    aria-label={`Conversation options for ${chat.title || "chat"}`}
+                    aria-expanded={openMenu === chat.id}
+                    className="sidebar-icon-button recent-menu-button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setOpenMenu((previous) =>
+                        previous === chat.id ? null : chat.id,
+                      );
+                    }}
+                    type="button"
+                  >
+                    <MoreHorizontal size={17} />
+                  </button>
+                  {openMenu === chat.id && (
+                    <div className="recent-menu">
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          handleDeleteChat(chat.id);
+                          setOpenMenu(null);
+                        }}
+                        type="button"
+                      >
+                        Delete conversation
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
-           
-          ))}
-        </div>
+          );
+        })
       )}
-    </div>
+    </section>
   );
 };
 

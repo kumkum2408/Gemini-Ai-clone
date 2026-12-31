@@ -4,10 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node --env-file-if-exists=.env server.js",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "node --env-file-if-exists=.env server.js --production",
+    "start": "node --env-file-if-exists=.env server.js --production",
+    "test": "node --test"
   },
   "dependencies": {
     "@google/genai": "^2.11.0",
