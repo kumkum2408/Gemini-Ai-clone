@@ -14,7 +14,7 @@ export class GeminiServerError extends Error {
 }
 
 function createClient() {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     throw new GeminiServerError("The server is missing its Gemini API key.", {
       status: 500,
